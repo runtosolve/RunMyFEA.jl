@@ -50,7 +50,32 @@ end
 # Pinching4 trial! starts from committed state and restores its work variables on
 # every evaluation, so an uncommitted connector trial needs no destructive reset.
 RunMyFEA.restore_contribution!(c::ConnectorContribution) = c
+# Snapshots are deep copies of the sets; loading writes them back field by field into the
+# caller's own connector objects, so handles kept outside the contribution stay current.
 RunMyFEA.save_contribution(c::ConnectorContribution) = deepcopy(c.sets)
-RunMyFEA.load_contribution!(c::ConnectorContribution, state) = (c.sets = deepcopy(state); c)
+
+function RunMyFEA.load_contribution!(c::ConnectorContribution, state)
+    length(state) == length(c.sets) || throw(ArgumentError("connector snapshot has the wrong number of sets"))
+    for (set, saved) in zip(c.sets, state)
+        length(set.connectors) == length(saved.connectors) ||
+            throw(ArgumentError("connector snapshot has the wrong number of connectors"))
+        foreach(_copy_fields!, set.connectors, saved.connectors)
+    end
+    return c
+end
+
+function _copy_fields!(dst::T, src::T) where {T}
+    for name in fieldnames(T)
+        v = getfield(src, name)
+        if v isa AbstractArray
+            setfield!(dst, name, copy(v))
+        elseif ismutable(v) && !(v isa AbstractString)
+            _copy_fields!(getfield(dst, name), v)
+        else
+            setfield!(dst, name, v)
+        end
+    end
+    return dst
+end
 
 end # module

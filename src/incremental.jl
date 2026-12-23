@@ -6,6 +6,14 @@ function add_tangent! end
 function pattern_entries end
 
 pattern_entries(::AbstractContribution) = Tuple{Int,Int}[]
+
+"append a contribution's tangent pattern as row and column vectors (specialize to avoid `pattern_entries`)"
+function _append_pattern!(I::Vector{Int}, J::Vector{Int}, c::AbstractContribution)
+    for entry in pattern_entries(c)
+        push!(I, Int(entry[1])); push!(J, Int(entry[2]))
+    end
+    return nothing
+end
 commit_contribution!(c::AbstractContribution, u::AbstractVector, t) = c
 restore_contribution!(c::AbstractContribution) = c
 save_contribution(c::AbstractContribution) = nothing
@@ -37,6 +45,35 @@ function commit_contribution!(c::ContactContribution, u::AbstractVector, t)
     return c
 end
 
+# A snapshot holds the trial/committed history, search state and (for a rigid master) its
+# position; `load_contribution!` writes it back into the caller's own pair objects.
+function _contact_snapshot(c::SC.ContactPair)
+    s = c.state
+    master = c.master isa SC.AbstractRigidSurface ? c.master.x0 : nothing
+    return (; stick_facet = copy(s.stick_facet), stick_ξ = copy(s.stick_ξ), stick_x = copy(s.stick_x),
+            trial_facet = copy(s.trial_facet), trial_ξ = copy(s.trial_ξ), trial_x = copy(s.trial_x),
+            status = copy(s.status), facet = copy(s.facet), gap = copy(s.gap), normal = copy(s.normal),
+            normal_force = copy(s.normal_force), friction_force = copy(s.friction_force),
+            candidates = map(copy, c.candidates), evaluations = c.evaluations, master)
+end
+
+function _load_contact!(c::SC.ContactPair, snapshot)
+    s = c.state
+    length(snapshot.stick_facet) == length(c.slaves) ||
+        throw(ArgumentError("contact snapshot has the wrong number of slave nodes"))
+    for name in (:stick_facet, :stick_ξ, :stick_x, :trial_facet, :trial_ξ, :trial_x,
+                 :status, :facet, :gap, :normal, :normal_force, :friction_force)
+        copyto!(getfield(s, name), getfield(snapshot, name))
+    end
+    for (dst, src) in zip(c.candidates, snapshot.candidates)
+        resize!(dst, length(src))
+        copyto!(dst, src)
+    end
+    c.evaluations = snapshot.evaluations
+    snapshot.master === nothing || (c.master.x0 = snapshot.master)
+    return c
+end
+
 function _restore_contact!(c::SC.ContactPair)
     s = c.state
     copyto!(s.trial_facet, s.stick_facet)
@@ -49,8 +86,13 @@ _restore_contact!(pairs) = (foreach(_restore_contact!, pairs); pairs)
 
 # A failed increment discards trial friction/search data, not the committed history.
 restore_contribution!(c::ContactContribution) = (_restore_contact!(c.pairs); c)
-save_contribution(c::ContactContribution) = deepcopy(c.pairs)
-load_contribution!(c::ContactContribution, state) = (c.pairs = deepcopy(state); c)
+save_contribution(c::ContactContribution) = map(_contact_snapshot, c.pairs)
+
+function load_contribution!(c::ContactContribution, state)
+    length(state) == length(c.pairs) || throw(ArgumentError("contact snapshot has the wrong number of pairs"))
+    foreach(_load_contact!, c.pairs, state)
+    return c
+end
 
 """
     contact_pattern_entries(pairs)
@@ -64,27 +106,34 @@ callers with a known bounded contact search can supply a smaller explicit
 """
 function contact_pattern_entries(pairs)
     ps = pairs isa SC.ContactPair ? (pairs,) : pairs
-    entries = Set{Tuple{Int,Int}}()
+    entries = Tuple{Int,Int}[]
     for c in ps
         dim = size(c.dofs, 1)
         if c.master isa SC.ContactSurface
-            for slave in c.slaves
-                _push_dof_block!(entries, c.dofs, (slave, c.master.nodes...), dim)
+            master_dofs = [c.dofs[i, m] for m in c.master.nodes for i in 1:dim if c.dofs[i, m] > 0]
+            nm = length(master_dofs)
+            sizehint!(entries, length(entries) + nm^2 + length(c.slaves) * dim * (2nm + dim))
+            # the master block is the same for every slave: build it once
+            _push_block!(entries, master_dofs, master_dofs)
+            for s in c.slaves
+                ds = [c.dofs[i, s] for i in 1:dim if c.dofs[i, s] > 0]
+                _push_block!(entries, ds, ds)
+                _push_block!(entries, ds, master_dofs)
+                _push_block!(entries, master_dofs, ds)
             end
         else
-            for slave in c.slaves
-                _push_dof_block!(entries, c.dofs, (slave,), dim)
+            for s in c.slaves
+                ds = [c.dofs[i, s] for i in 1:dim if c.dofs[i, s] > 0]
+                _push_block!(entries, ds, ds)
             end
         end
     end
-    return collect(entries)
+    return unique!(entries)
 end
 
-function _push_dof_block!(entries, dofs, nodes, dim)
-    for a in nodes, b in nodes, i in 1:dim, j in 1:dim
-        da = dofs[i, a]
-        db = dofs[j, b]
-        da > 0 && db > 0 && push!(entries, (da, db))
+function _push_block!(entries, rows, cols)
+    for j in cols, i in rows
+        push!(entries, (i, j))
     end
     return entries
 end
@@ -142,27 +191,47 @@ function _constrain!(K::SparseMatrixCSC, r::AbstractVector, constrained::Vector{
     return K, r
 end
 
-function _union_pattern(K::SparseMatrixCSC{Float64,Int}, entries)
+function _union_pattern(K::SparseMatrixCSC{Float64,Int}, Ie::Vector{Int}, Je::Vector{Int})
     n = size(K, 1)
     size(K, 2) == n || throw(DimensionMismatch("K must be square"))
-    # Preserve stored zeros as well as numerical nonzeros: they are part of the pattern.
-    I = Int[]; J = Int[]; V = Float64[]
-    rows = rowvals(K)
-    vals = nonzeros(K)
-    for j in 1:n, q in nzrange(K, j)
-        push!(I, rows[q]); push!(J, j); push!(V, vals[q])
-    end
-    for entry in entries
-        i, j = Int(entry[1]), Int(entry[2])
+    length(Ie) == length(Je) || throw(DimensionMismatch("pattern rows and columns differ in length"))
+    for (i, j) in zip(Ie, Je)
         1 <= i <= n && 1 <= j <= n || throw(BoundsError(K, (i, j)))
-        push!(I, i); push!(J, j); push!(V, 0.0)
     end
+    # Preserve stored zeros as well as numerical nonzeros: they are part of the pattern.
     # Every constrained DOF needs an explicit diagonal, including DOFs with no
-    # structural stiffness. Adding all diagonals also makes the pattern deterministic.
+    # structural stiffness; adding all diagonals also makes the pattern deterministic.
+    nk = nnz(K); ne = length(Ie)
+    I = Vector{Int}(undef, nk + ne + n); J = similar(I); V = zeros(nk + ne + n)
+    rows = rowvals(K); vals = nonzeros(K)
+    for j in 1:n, q in nzrange(K, j)
+        I[q] = rows[q]; J[q] = j; V[q] = vals[q]
+    end
+    copyto!(I, nk + 1, Ie, 1, ne); copyto!(J, nk + 1, Je, 1, ne)
     for d in 1:n
-        push!(I, d); push!(J, d); push!(V, 0.0)
+        I[nk + ne + d] = d; J[nk + ne + d] = d
     end
     return sparse(I, J, V, n, n)
+end
+
+"""
+Callable that writes the constraints of an incremental problem into `u`: the caller's
+`prescribe!` first, then zero at `fixed` and the `values` (constants or functions of `t`)
+at the prescribed DOFs. Kept as a struct so that the solver can see what was prescribed.
+"""
+struct Prescriber{F}
+    base::F
+    fixed::Vector{Int}
+    values::Dict{Int,Any}
+end
+
+function (p::Prescriber)(u, t)
+    p.base(u, t)
+    u[p.fixed] .= 0.0
+    for (d, value) in p.values
+        u[d] = _prescribed_value(value, t)
+    end
+    return u
 end
 
 function _prescribed_value(value, t)
@@ -183,6 +252,10 @@ constant displacement or a function `t -> displacement`. The matrix is rebuilt a
 the union of its existing entries, all contribution `pattern_entries`,
 `extra_entries`, and all diagonal entries.
 
+`reactions`, an optional zero vector of length `size(K, 1)`, is overwritten after every
+converged increment with the support reactions (internal minus external force) at the
+constrained DOFs, so a solver `callback` can record them.
+
 Optional `prescribe!`, `commit!`, `restore!`, `save_state`, `load_state!`, `pattern`,
 and `force_scale` callbacks follow FastFEASolver's API. Contribution snapshots are
 included with the base state when one is requested. The base tangent callback must
@@ -192,7 +265,7 @@ function incremental_problem(; K, residual!, tangent!, contributions = (), fixed
                              prescribed = Dict{Int,Float64}(), extra_entries = (),
                              prescribe! = nothing, commit! = nothing, restore! = nothing,
                              save_state = nothing, load_state! = nothing,
-                             pattern = () -> 0, force_scale = nothing)
+                             pattern = () -> 0, force_scale = nothing, reactions = nothing)
     K isa SparseMatrixCSC{Float64,Int} ||
         throw(ArgumentError("K must be a SparseMatrixCSC{Float64,Int}"))
     size(K, 1) == size(K, 2) || throw(DimensionMismatch("K must be square"))
@@ -217,33 +290,31 @@ function incremental_problem(; K, residual!, tangent!, contributions = (), fixed
     (save_state === nothing) == (load_state! === nothing) ||
         throw(ArgumentError("give both save_state and load_state!, or neither"))
 
-    entries = Tuple{Int,Int}[]
+    reactions === nothing || length(reactions) == n ||
+        throw(DimensionMismatch("reactions must have one entry per DOF"))
+    trial_reactions = zeros(length(constrained))    # residual at the supports, before it is zeroed
+
+    I = Int[]; J = Int[]
     for entry in extra_entries
-        push!(entries, (Int(entry[1]), Int(entry[2])))
+        push!(I, Int(entry[1])); push!(J, Int(entry[2]))
     end
     for c in contributions
-        append!(entries, pattern_entries(c))
+        _append_pattern!(I, J, c)
     end
-    K = _union_pattern(K, entries)
+    K = _union_pattern(K, I, J)
     fill!(nonzeros(K), 0.0)
 
     base_prescribe = prescribe! === nothing ? (u, t) -> u : prescribe!
     base_commit = commit! === nothing ? (u, t) -> nothing : commit!
     base_restore = restore! === nothing ? () -> nothing : restore!
 
-    function prescribe_wrapper(u, t)
-        base_prescribe(u, t)
-        u[fixed] .= 0.0
-        for (d, value) in values
-            u[d] = _prescribed_value(value, t)
-        end
-        return u
-    end
+    prescribe_wrapper = Prescriber(base_prescribe, fixed, values)
     function residual_wrapper(r, u, t)
         residual!(r, u, t)
         for c in contributions
             add_residual!(r, c, u, t)
         end
+        trial_reactions .= view(r, constrained)
         r[constrained] .= 0.0
         return r
     end
@@ -252,10 +323,16 @@ function incremental_problem(; K, residual!, tangent!, contributions = (), fixed
         for c in contributions
             add_tangent!(Kw, r, c, u, t)
         end
+        trial_reactions .= view(r, constrained)
         _constrain!(Kw, r, constrained)
         return nothing
     end
     function commit_wrapper(u, t)
+        # The solver commits the state it evaluated last, so these belong to (u, t).
+        if reactions !== nothing
+            fill!(reactions, 0.0)
+            reactions[constrained] .= trial_reactions
+        end
         base_commit(u, t)
         for c in contributions
             commit_contribution!(c, u, t)
@@ -293,13 +370,32 @@ function incremental_problem(; K, residual!, tangent!, contributions = (), fixed
 end
 
 function incremental_problem(model::ShellModel; residual!, tangent!, contributions = (),
-                             K = nothing, kwargs...)
+                             K = nothing, fixed_nodes = Int[], fixed_dofs = Int[], kwargs...)
     baseK = K === nothing ? allocate_matrix(model.dh) : K
     size(baseK) == (ndofs(model.dh), ndofs(model.dh)) ||
         throw(DimensionMismatch("K does not match the ShellModel DOFs"))
     return incremental_problem(; K = baseK, residual! = residual!, tangent! = tangent!,
-                               contributions = contributions, kwargs...)
+                               contributions = contributions, fixed_dofs = _fixed_dofs(model, fixed_nodes, fixed_dofs),
+                               kwargs...)
 end
 
-"""Run a FastFEASolver incremental problem, forwarding all solver keywords."""
-solve_incremental(problem::FFS.IncrementalProblem; kwargs...) = FFS.solve!(problem; kwargs...)
+"""
+    solve_incremental(problem; control = LoadControl(), kwargs...)
+
+Run a FastFEASolver incremental problem, forwarding all solver keywords. Under
+`DisplacementControl` the load factor is an unknown and the solver never calls
+`prescribe!`, so a problem with nonzero `prescribed` displacements is refused.
+"""
+function solve_incremental(problem::FFS.IncrementalProblem; control = FFS.LoadControl(), u0 = nothing, kwargs...)
+    p = problem.prescribe!
+    if control isa FFS.DisplacementControl && p isa Prescriber
+        moving = [d for (d, v) in p.values if !(v isa Real && iszero(v))]
+        isempty(moving) ||
+            throw(ArgumentError("DisplacementControl ignores prescribed displacements (DOFs $(sort!(moving))); use LoadControl, or drive the structure through the control DOF"))
+        if u0 !== nothing
+            all(d -> iszero(u0[d]), p.fixed) && all(d -> iszero(u0[d]), keys(p.values)) ||
+                throw(ArgumentError("u0 must be zero at the fixed and prescribed DOFs under DisplacementControl"))
+        end
+    end
+    return FFS.solve!(problem; control, u0, kwargs...)
+end

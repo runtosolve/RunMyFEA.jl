@@ -4,9 +4,22 @@ import QuadShellFiniteElement as QSF
 import TriShellFiniteElement as TSF
 import SurfaceContact as SC
 import StressStrainCurves as SSC
-import DingConnector as DC
-import Pinching4Model as P4
-import ShowMeFEA as SMF
+# The extension packages are optional: their test sets are skipped when they cannot be loaded.
+const HAS_CONNECTORS = try
+    @eval import DingConnector as DC
+    @eval import Pinching4Model as P4
+    true
+catch e
+    @warn "DingConnector tests skipped" exception = (e, catch_backtrace())
+    false
+end
+const HAS_VIEWER = try
+    @eval import ShowMeFEA as SMF
+    true
+catch e
+    @warn "ShowMeFEA tests skipped" exception = (e, catch_backtrace())
+    false
+end
 
 zero_residual!(r, u, t) = fill!(r, 0.0)
 function zero_tangent!(K, r, u, t)
@@ -254,7 +267,7 @@ end
         load_contribution!(contribution, saved)
         element = contribution.groups[1].model.elements[1]
         @test [s.ε̄p for s in element.states] == [s.ε̄p for s in saved_element.states]
-        @test [s.ε̄p for s in element.pending] == [s.ε̄p for s in saved_element.pending]
+        @test [s.ε̄p for s in element.pending] == [s.ε̄p for s in saved_element.states]  # trial reset to committed
         @test !contribution.cache_valid
     end
 end
@@ -375,7 +388,7 @@ end
     @test isempty(missing)
 end
 
-@testset "DingConnector extension" begin
+HAS_CONNECTORS && @testset "DingConnector extension" begin
     @test Base.get_extension(RunMyFEA, :RunMyFEADingConnectorExt) !== nothing
     direct_set = DC.ConnectorSet([DC.Connector((1, 2), (3, 4), p4_inputs())])
     adapted_set = DC.ConnectorSet([DC.Connector((1, 2), (3, 4), p4_inputs())])
@@ -410,7 +423,7 @@ end
     @test_throws ArgumentError add_tangent!(spzeros(4, 4), zeros(4), contribution, u, 0.0)
 end
 
-@testset "ShowMeFEA extension" begin
+HAS_VIEWER && @testset "ShowMeFEA extension" begin
     @test Base.get_extension(RunMyFEA, :RunMyFEAShowMeFEAExt) !== nothing
     model = ShellModel(mixed_grid(), Material(1000.0, 0.3), 0.1)
     n = ndofs(model.dh)
@@ -434,3 +447,6 @@ end
     @test size(data.disp) == (3, getnnodes(model.grid), 2)
     @test data.labels == ["zero", "load"]
 end
+
+include("buckling.jl")
+include("fixes.jl")
