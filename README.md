@@ -217,12 +217,3 @@ Current development-checkout verification used Julia 1.13.4 and Ferrite 1.7.0 at
 - DingConnector: 432/432 checks passed.
 
 The connector tests used the local `Pinching4Model` checkout with the `Real`-array compatibility fix. These results do not validate every registry-resolved dependency combination.
-
-## Current limits
-
-- Agreement with production-scale project analyses and experimental validation has not been established.
-- Dynamics, eigenvalue buckling, automatic pressure/load assembly, and general solid elements are not provided.
-- Performance and memory use of conservative contact patterns on large surfaces have not been established.
-- ShowMeFEA data construction is tested; rendering is not.
-
-Use consistent units and validate each new model class before relying on it for design.
