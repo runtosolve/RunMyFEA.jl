@@ -1,8 +1,10 @@
 # RunMyFEA.jl
 
-RunMyFEA is a shared model layer for shell finite-element models of all sizes, from small to large. It combines Ferrite meshes, shell elements, contact and connector contributions, and incremental solution through FastFEASolver.
+RunMyFEA is a general-purpose finite-element analysis (FEA) solution for shell structures of all sizes, from small to large. It provides a unified Julia workflow for assembling models, applying loads and constraints, solving linear and nonlinear analyses, and extracting displacements, reactions, and visualization data.
 
-## Capabilities
+It combines Ferrite meshes, triangle and quadrilateral shell elements, material hardening, contact and connector contributions, and adaptive incremental solution through `FastFEASolver`.
+
+## FEA capabilities
 
 - Three-dimensional meshes containing linear triangles, quadrilaterals, or both.
 - Six DOFs per attached node: three translations (`:u`) followed by three rotations (`:θ`).
@@ -12,7 +14,7 @@ RunMyFEA is a shared model layer for shell finite-element models of all sizes, f
 - Adaptive incremental solution through `FastFEASolver`.
 - Optional `ShowMeFEA` model, frame, and visualization-data adapters.
 
-Project-specific geometry, MPC elimination, and specimen logic remain in the project codes.
+Application-specific geometry, MPC elimination, and specimen logic can remain in project codes while RunMyFEA handles the core analysis workflow.
 
 ## Installation
 
@@ -43,7 +45,7 @@ Ensure that compatible RunToSolve dependencies, including `SurfaceContact 0.2`, 
 
 ## Quick start: a linear static patch
 
-This single-quadrilateral example applies a uniform in-plane edge load. Each node has three translational and three rotational DOFs.
+This end-to-end example builds a single-quadrilateral model, applies a uniform in-plane edge load, solves a linear static analysis, and returns displacements and reactions. Each node has three translational and three rotational DOFs.
 
 ```julia
 using RunMyFEA, Ferrite
