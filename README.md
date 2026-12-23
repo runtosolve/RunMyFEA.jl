@@ -1,37 +1,51 @@
-# RunMyFEA
+# RunMyFEA.jl
 
-RunMyFEA is RunToSolve's shared model layer for small and medium shell finite-element models. It combines:
+RunMyFEA is RunToSolve's shared model layer for small and medium shell finite-element models. It combines Ferrite meshes, RunToSolve shell elements, contact and connector contributions, and incremental solution through FastFEASolver.
 
-- mixed linear triangle/quadrilateral meshes in `Ferrite`;
-- elastic static assembly, nodal loads, supports, prescribed displacements, and reactions;
-- the geometrically nonlinear elastic-plastic shell formulations in `QuadShellFiniteElement` and `TriShellFiniteElement`;
-- `SurfaceContact` pairs and optional `DingConnector` sets as incremental residual/tangent contributions;
-- incremental solution through `FastFEASolver`;
-- optional `ShowMeFEA` model/frame adapters.
+> **Status:** this is an initial reusable foundation, not a validated general-purpose FEA solver. Validate each new class of model against a benchmark or an existing project run before using it for design.
 
-This is an initial reusable foundation, not a validated general-purpose FEA solver. Project-specific geometry, MPC elimination, and Verco/Terrasmart specimen logic deliberately remain in project codes.
+## Capabilities
+
+- Three-dimensional meshes containing linear triangles, quadrilaterals, or both.
+- Six DOFs per attached node: three translations (`:u`) followed by three rotations (`:θ`).
+- Linear elastic stiffness assembly, nodal forces and moments, supports, prescribed displacements, and reactions.
+- Geometrically nonlinear, elastic-plastic shells through `QuadShellFiniteElement` and `TriShellFiniteElement`.
+- `SurfaceContact` pairs and optional `DingConnector` sets as incremental residual/tangent contributions.
+- Adaptive incremental solution through `FastFEASolver`.
+- Optional `ShowMeFEA` model, frame, and visualization-data adapters.
+
+Project-specific geometry, MPC elimination, and Verco/Terrasmart specimen logic remain in the project codes.
 
 ## Installation
 
-RunMyFEA has not been registered. From a Julia environment containing the RunToSolve dependencies, develop a local checkout:
+RunMyFEA requires Julia 1.10 or newer. Add the General and RunToSolve registries, then install the registered package. `General` is already present in most Julia installations; adding it again is a no-op.
+
+```julia
+using Pkg
+
+Pkg.Registry.add("General")
+Pkg.Registry.add(RegistrySpec(
+    url = "https://github.com/runtosolve/RunToSolveJuliaRegistry",
+))
+Pkg.add("RunMyFEA")
+
+# Direct dependencies used by the examples.
+Pkg.add("Ferrite")
+Pkg.add("StressStrainCurves")
+```
+
+For a local RunMyFEA checkout, replace `Pkg.add("RunMyFEA")` with:
 
 ```julia
 using Pkg
 Pkg.develop(path = "/path/to/RunMyFEA")
 ```
 
-The RunToSolve registry can be added with:
+Ensure that compatible RunToSolve dependencies, including `SurfaceContact 0.2`, are also available. `DingConnector` and `ShowMeFEA` are weak dependencies; install them explicitly before importing their optional extensions. Visualization is not required for solver-only work.
 
-```julia
-using Pkg
-Pkg.Registry.add(RegistrySpec(url = "https://github.com/runtosolve/RunToSolveJuliaRegistry"))
-```
+## Quick start: a linear static patch
 
-`DingConnector` and `ShowMeFEA` are weak dependencies. Their adapters load only when the corresponding package is imported, so visualization is not required for solver-only work.
-
-## Linear static example
-
-The following single-quadrilateral patch has six DOFs per node: three translations `:u` followed by three rotations `:θ`.
+This single-quadrilateral example applies a uniform in-plane edge load. Each node has three translational and three rotational DOFs.
 
 ```julia
 using RunMyFEA, Ferrite
@@ -51,37 +65,29 @@ f = zeros(ndofs(model.dh))
 add_nodal_load!(f, model, 2, [stress * thickness / 2, 0.0, 0.0])
 add_nodal_load!(f, model, 3, [stress * thickness / 2, 0.0, 0.0])
 
-# Isolate the in-plane patch: restrain out-of-plane/rotational DOFs,
-# ux on the left edge, and uy at node 1.
+# Restrain out-of-plane/rotational DOFs, ux on the left edge, and uy at node 1.
 fixed = unique(vcat(vec(nd[3:6, :]), nd[1, [1, 4]], nd[2, 1]))
 solution = solve_static(model, f; fixed_dofs = fixed)
 
-solution.u         # displacement vector
+@assert solution.u[nd[1, 2]] ≈ stress / E
+@assert solution.u[nd[2, 3]] ≈ -ν * stress / E
+
+solution.u         # final displacement vector
 solution.reactions # K * u - f
 solution.K         # assembled elastic stiffness
 ```
 
-For this patch, the right-edge displacement is `stress / E` in x and the top-edge contraction is `-ν * stress / E` in y. The test suite checks the corresponding mixed quad/triangle patch against that analytic result.
+The supports must restrain all rigid-body modes. `fixed_nodes` can restrain every DOF at selected nodes; `fixed_dofs` and `prescribed` accept individual global DOF numbers.
 
-A mixed mesh uses the same interface. Materials and thicknesses can be one value per cell:
+## Mixed meshes, materials, and hardening
 
-```julia
-cells = [Quadrilateral((1, 2, 3, 4)), Triangle((2, 5, 6)), Triangle((2, 6, 3))]
-# grid = Grid(cells, nodes)  # 3D nodes; quad and tri share nodes 2 and 3
-# model = ShellModel(grid, [material_a, material_b, material_b], [0.1, 0.2, 0.2])
-```
+A `ShellModel` accepts either one material and thickness for the whole grid or one entry per cell. Shared nodes have one global DOF set across triangle and quadrilateral formulations.
 
-Shared nodes have one global DOF set across formulations. `node_dofs(model)` returns the 6-by-`nnodes` global DOF table; unused grid nodes have zero entries. `nodal_displacements(model, u)` returns a 3-by-`nnodes` translation matrix.
+- `node_dofs(model)` returns the 6-by-`nnodes` global-DOF table. Unused grid nodes have zero entries.
+- `nodal_displacements(model, u)` returns a 3-by-`nnodes` translation matrix.
+- `Material(E, ν; density = 0.0, hardening = nothing)` stores common section input. Linear assembly uses only `E` and `ν`.
 
-## Materials and hardening
-
-`Material(E, ν; density = 0.0, hardening = nothing)` stores common section input. Linear assembly uses only `E` and `ν`.
-
-For nonlinear sections:
-
-- `hardening = nothing` is elastic;
-- `HardeningCurve(σy)` is elastic-perfectly plastic;
-- `HardeningCurve(εp, σ)` is a piecewise-linear true yield-stress table at equivalent plastic strain.
+For nonlinear sections, `hardening = nothing` selects elastic behavior, `HardeningCurve(σy)` selects elastic-perfectly plastic behavior, and `HardeningCurve(εp, σ)` defines a piecewise-linear true yield-stress table at equivalent plastic strain.
 
 A monotonic engineering curve from `StressStrainCurves` can be converted explicitly:
 
@@ -95,13 +101,15 @@ hardening = hardening_curve(curve, E, fy)
 material = Material(E, 0.3; hardening)
 ```
 
-The conversion uses `log(1 + ε)` for true strain, `σ * (1 + ε)` for true stress, and approximates equivalent plastic strain by `true_strain - true_stress / E`. The caller supplies initial yield `fy`; check the converted table against the intended material calibration.
+The conversion uses `log(1 + ε)` for true strain and `σ * (1 + ε)` for true stress. Equivalent plastic strain is approximated by `true_strain - true_stress / E`; the caller supplies initial yield `fy`. Check the converted table against the intended material calibration.
 
 ## Nonlinear incremental analysis
 
-`shell_contribution` groups cells by formulation, material, and thickness. Each group reuses the corresponding package's `PlasticShellModel` on a local subgrid and maps its DOFs back to the mixed global model.
+Continuing from the quick-start example, `shell_contribution` groups cells by formulation, material, and thickness. Each group reuses the appropriate package's `PlasticShellModel` on a local subgrid and maps its DOFs back to the global model.
 
 ```julia
+import SparseArrays: nonzeros
+
 shells = shell_contribution(model; nlayers = 5, rule = :gauss)
 
 # Base residual = base internal force - external force.
@@ -121,28 +129,33 @@ problem = incremental_problem(
     fixed_dofs = fixed,
 )
 
-output = solve_incremental(problem;
-    steps = StepControl(Δt = 0.01, Δt_max = 0.05, t_end = 1.0),
+output = solve_incremental(
+    problem;
+    steps = StepControl(Δt = 0.25, Δt_max = 0.25, t_end = 1.0),
     linsolve = UMFPACKSolver(),
 )
+
+@assert output.converged
+output.u # final displacement vector
+output.t # pseudo-time of each converged increment
 ```
 
 The keyword names include `!`; the spaces in `residual! = ...` and `tangent! = ...` are significant Julia syntax.
 
 ### Callback and state rules
 
-- Base `residual!(r, u, t)` must **fill** `r` with internal-minus-external residual.
-- Base `tangent!(K, r, u, t)` must **fill both** `K` and `r`. Contributions then add their residual and tangent.
-- Contributions must declare every possible tangent entry through `pattern_entries`. RunMyFEA forms the union of the base pattern, contribution patterns, `extra_entries`, and all diagonal entries. A missing entry throws an `ArgumentError` instead of silently changing the matrix pattern.
-- `fixed_dofs` are zero constraints. `prescribed = Dict(dof => value)` accepts a constant or a function `t -> value`. Constrained residuals are zeroed and their matrix rows/columns are replaced by identity rows/columns.
+- Base `residual!(r, u, t)` must fill `r` with the internal-minus-external residual.
+- Base `tangent!(K, r, u, t)` must fill both `K` and `r`. Contributions then add their residual and tangent.
+- Contributions declare every possible tangent entry through `pattern_entries`. RunMyFEA forms the union of the base pattern, contribution patterns, `extra_entries`, and all diagonal entries. A missing entry throws an `ArgumentError`.
+- `fixed_dofs` are zero constraints. `prescribed = Dict(dof => value)` accepts a constant or a function `t -> value`.
 - Trial evaluations do not commit history. FastFEASolver calls the contribution commit hook after a converged increment and the restore hook after a failed increment.
 - Optional base `save_state` and `load_state!` callbacks must be supplied together. Contribution snapshots are included automatically for step-back recovery and checkpoints.
 
-The shell packages currently compute a tangent during every full assembly, even when the line search requests only a residual. `ShellContribution` caches a full local assembly at the latest displacement vector so an immediately following residual/tangent evaluation at the same state is not assembled twice; residual-only evaluation is therefore not necessarily cheaper.
+The shell dependencies compute a tangent during every full assembly, even when a line search requests only a residual. `ShellContribution` caches a full assembly at the latest displacement vector so an immediately repeated evaluation at the same state is not assembled twice.
 
 ## Contact and connectors
 
-Use qualified imports because the element packages export conflicting names:
+Import the optional packages to activate their extensions. Element packages export conflicting names, so qualified imports are recommended:
 
 ```julia
 import SurfaceContact as SC
@@ -150,66 +163,66 @@ import DingConnector as DC
 import QuadShellFiniteElement as QSF
 import TriShellFiniteElement as TSF
 import FastFEASolver as FFS
-```
 
-A `SurfaceContact.ContactPair`, tuple of pairs, or vector of pairs can be wrapped directly:
-
-```julia
+# pair is an SC.ContactPair; connector_set is a DC.ConnectorSet.
 contact = contact_contribution(pair)
-problem = incremental_problem(
-    model;
-    residual! = base_residual!,
-    tangent! = base_tangent!,
-    contributions = (shells, contact),
-    fixed_dofs = fixed,
-)
-```
-
-The default contact pattern couples every slave to every master node in both directions. This covers contact-search changes and friction-stick history on a different master facet, including cross-facet tangent entries. It can be expensive for large surfaces. A project with a verified bounded contact search can provide a smaller `extra_entries` union, but it must test that all possible tangent entries are present.
-
-With `DingConnector` imported, a `ConnectorSet` or collection of sets is also a contribution:
-
-```julia
 connectors = connector_contribution(connector_set; track = true)
+
+# Add them to an incremental problem:
 # contributions = (shells, contact, connectors)
 ```
 
+A contact contribution accepts one pair, a tuple, or a vector. The default contact pattern couples every slave to every master node in both directions, covering contact-search changes and friction-stick history on different master facets. This can be expensive for large surfaces. Use a smaller `extra_entries` union only when the possible tangent entries have been verified for the model.
+
 ## ShowMeFEA adapters
 
-With `ShowMeFEA` imported:
+With `ShowMeFEA` imported, RunMyFEA can construct viewer models, frames, and `VizData`:
 
 ```julia
 import ShowMeFEA as SMF
+using LinearAlgebra: norm
 
 viewer = viewer_model(model)
-frame = viewer_frame(model, output.u; fields = Dict(:mag => element_values), label = "final")
-data = viewer_data(model, [frame];
-    fields = [SMF.FieldDef(:mag, "Result magnitude")])
+displacements = nodal_displacements(model, solution.u)
+magnitude = [norm(view(displacements, :, node)) for node in axes(displacements, 2)]
+frame = viewer_frame(
+    model, solution.u;
+    fields = Dict(:mag => magnitude),
+    label = "final",
+)
+data = viewer_data(
+    model, [frame];
+    fields = [SMF.FieldDef(:mag, "Displacement magnitude")],
+)
 ```
 
-`viewer_model` forwards the grid and per-cell thicknesses. `viewer_frame` extracts translations with `nodal_displacements`. Frame fields and `VizData` options follow `ShowMeFEA`'s API. These adapters construct viewer data; they do not start a server or render a window.
+These adapters construct viewer data; they do not start a server or render a window. The extension currently opts out of precompilation because the upstream `ShowMeFEA`/`Makie` combination can overwrite a `deepcopy` method during extension precompilation.
 
-The viewer extension currently opts out of precompilation because the upstream `ShowMeFEA`/`Makie` combination can overwrite a `deepcopy` method during extension precompilation. Runtime adapter tests pass, although that upstream warning can still appear when `ShowMeFEA` loads.
+## Testing and verification
 
-## Verification and current limits
+Run the package suite from an environment containing the test dependencies:
 
-`Pkg.test("RunMyFEA")` runs 116 checks. The suite covers:
+```julia
+using Pkg
+Pkg.test("RunMyFEA")
+```
 
-- material/table validation and `StressStrainCurves` conversion;
-- mixed quad/triangle DOF sharing, matrix symmetry, rigid translations, and an analytic plane-stress static patch;
-- nonlinear zero-state tangent equality with linear assembly and triangle tangent finite differences;
-- plastic commit, restore, and snapshots for both shell formulations;
-- an analytic nonlinear spring through `FastFEASolver`, prescribed DOFs, and constraint rows/columns;
-- contact and connector residuals/tangents against direct package calls, fixed-pattern failures, cross-facet patterns, history restoration, and contact-search reset after cutback;
-- `ShowMeFEA` model, frame, and `VizData` construction.
+The 116 checks cover material conversion, mixed-shell DOFs and static patches, nonlinear assembly and tangents, plastic history, constraints, contact, connectors, and ShowMeFEA data construction.
 
-Verified with Julia 1.13.4 and Ferrite 1.7.0 using the local RunToSolve shell/contact/solver packages. The connector tests used the local `Pinching4Model` checkout with the `Real`-array compatibility fix.
+Current development-checkout verification used Julia 1.13.4 and Ferrite 1.7.0 at `13e6fb5a5`:
 
-Not yet established:
+- RunMyFEA: 116/116 checks passed.
+- QuadShellFiniteElement: 329/329 checks passed.
+- TriShellFiniteElement: 288/288 checks passed.
+- DingConnector: 432/432 checks passed.
 
-- agreement with production-scale Verco/Terrasmart analyses or experimental validation;
-- dynamics, eigenvalue buckling, automatic load/pressure assembly, or general solid elements;
-- performance and memory use of conservative contact patterns on large surfaces;
-- rendering through `ShowMeFEA` (only data construction is tested).
+The connector tests used the local `Pinching4Model` checkout with the `Real`-array compatibility fix. These results do not validate every registry-resolved dependency combination.
 
-Use consistent units and validate each new class of model against a benchmark or an existing project run before relying on it for design.
+## Current limits
+
+- Agreement with production-scale Verco/Terrasmart analyses and experimental validation has not been established.
+- Dynamics, eigenvalue buckling, automatic pressure/load assembly, and general solid elements are not provided.
+- Performance and memory use of conservative contact patterns on large surfaces have not been established.
+- ShowMeFEA data construction is tested; rendering is not.
+
+Use consistent units and validate each new model class before relying on it for design.
