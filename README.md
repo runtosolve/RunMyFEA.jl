@@ -6,9 +6,9 @@ Finite-element analysis of shell structures in Julia: linear statics, linear buc
 
 *A thin-walled column buckles, yields and collapses: linear buckling, imperfection and nonlinear analysis in [one script](examples/channel_column.jl).*
 
-| Cylinder buckling | Channel buckling | Pinched cylinder |
-|:---:|:---:|:---:|
-| ![Buckling mode of an axially compressed cylinder](docs/assets/cylinder_buckling.png) | ![First buckling mode of a lipped channel](docs/assets/channel_buckling.png) | ![Displacements of the pinched cylinder benchmark](docs/assets/pinched_cylinder.png) |
+| Cylinder buckling | Channel buckling | Pinched cylinder | Sphere dent |
+|:---:|:---:|:---:|:---:|
+| ![Buckling mode of an axially compressed cylinder](docs/assets/cylinder_buckling.png) | ![First buckling mode of a lipped channel](docs/assets/channel_buckling.png) | ![Displacements of the pinched cylinder benchmark](docs/assets/pinched_cylinder.png) | ![A steel sheet pressed onto a rigid sphere, then released](docs/assets/sphere_dent.gif) |
 
 The pictures are Makie renderings made with [ShowMeFEA](https://github.com/runtosolve/ShowMeFEA.jl); the same data also become [interactive Bonito viewers](#interactive-viewers).
 
@@ -205,8 +205,6 @@ The scripts in [`examples`](examples) each check or report a result, then write 
 | [`channel_column.jl`](examples/channel_column.jl) | Buckling, imperfection, elastic-plastic collapse | Load-shortening curve through the peak |
 | [`pinched_cylinder.jl`](examples/pinched_cylinder.jl) | Classical linear benchmark | Displacement within 5% of the reference |
 | [`sphere_dent.jl`](examples/sphere_dent.jl) | Contact, plasticity, springback | Permanent dent and force-indentation loop |
-
-![A steel sheet pressed onto a rigid sphere, then released](docs/assets/sphere_dent.gif)
 
 Run them in an environment that also contains `Ferrite`, `SurfaceContact` and `ShowMeFEA`; the animations need ImageMagick (`magick`):
 
