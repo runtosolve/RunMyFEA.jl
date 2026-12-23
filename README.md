@@ -1,6 +1,6 @@
 # RunMyFEA.jl
 
-RunMyFEA is a general-purpose finite-element analysis (FEA) solution for shell structures of all sizes, from small to large. It provides a unified Julia workflow for assembling models, applying loads and constraints, solving linear and nonlinear analyses, predicting buckling loads, and extracting displacements, reactions, stresses, and visualization data.
+RunMyFEA is a general-purpose finite-element analysis (FEA) solution for shell structures. It provides a unified Julia workflow for assembling models, applying loads and constraints, solving linear and nonlinear analyses, predicting buckling loads, and extracting displacements, reactions, stresses, and visualization data.
 
 ![Collapse of a lipped channel column: von Mises stress and load-shortening curve](docs/assets/channel_collapse.gif)
 
@@ -37,7 +37,7 @@ RunMyFEA adds no element formulations, material models or solvers of its own. It
 | [TriShellFiniteElement](https://github.com/runtosolve/TriShellFiniteElement.jl) | Three-node shell, corotational, with the same material model | Plate buckling `k = 4.0` and `10.07`; orientation invariance; consistent tangents; elastic-plastic bending and compression; the elastica and the semicircle benchmarks |
 | [FastFEASolver](https://github.com/runtosolve/FastFEASolver.jl) | Incremental Newton solver, line search, cut-backs, step-back recovery, displacement control, checkpoints, sparse direct solvers | Nonlinear chains with exact answers; snap-through under displacement control; cyclic plastic paths; checkpoint, resume and replay |
 | [SurfaceContact](https://github.com/runtosolve/SurfaceContact.jl) | Node-to-surface penalty contact with Coulomb friction, rigid and deformable masters | Contact patch tests in 2D and 3D; Hertz contact; stick-slip cycles; oblique sliding on rigid and deformable surfaces |
-| DingConnector | Pinching4 fastener springs with cyclic damage | Backbone and tangent checks; load-reversal paths; trial states that leave no trace when discarded |
+| [DingConnector](https://github.com/runtosolve/DingConnector.jl) | Pinching4 fastener springs with cyclic damage | Backbone and tangent checks; load-reversal paths; trial states that leave no trace when discarded |
 | [StressStrainCurves](https://github.com/runtosolve/StressStrainCurves.jl) | Engineering stress-strain curves for steel and aluminium | Published calibrations |
 | [Ferrite](https://github.com/Ferrite-FEM/Ferrite.jl) | Meshes, DOF handling, sparse assembly | The Ferrite test suite |
 
