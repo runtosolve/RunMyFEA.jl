@@ -296,7 +296,7 @@ These adapters construct viewer data; they do not start a server or render a win
 
 ## Testing and verification
 
-Run the package suite from an environment containing the test dependencies. The `DingConnector` and `ShowMeFEA` test sets are skipped with a warning when those packages cannot be loaded. The GitHub workflow in `.github/workflows/CI.yml` runs the suite with two threads on Julia 1.10 and the latest release.
+Run the package suite with `Pkg.test("RunMyFEA")`. The `DingConnector` test set runs only from an environment that also holds `DingConnector` and `Pinching4Model` (for example a development environment with the package and those two added), since `DingConnector` lives in a private repository and is therefore not a test dependency; the `DingConnector` and `ShowMeFEA` test sets are skipped with a warning when those packages cannot be loaded. The GitHub workflow in `.github/workflows/CI.yml` runs the suite with two threads on Julia 1.10 and the latest release.
 
 ```julia
 using Pkg
