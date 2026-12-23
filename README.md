@@ -41,7 +41,7 @@ RunMyFEA's own tests then check the combination: that mixed meshes share DOFs co
 
 ## Installation
 
-RunMyFEA requires Julia 1.10 or newer. Add the RunToSolve registry next to General, then install the package and the two direct dependencies the examples use:
+RunMyFEA requires Julia 1.12 or newer (the version TriShellFiniteElement declares). Add the RunToSolve registry next to General, then install the package and the two direct dependencies the examples use:
 
 ```julia
 using Pkg
@@ -237,4 +237,4 @@ using Pkg
 Pkg.test("RunMyFEA")
 ```
 
-The suite covers material conversion, mixed-shell DOFs and static patches, plate buckling against exact solutions, repeated buckling loads, nonlinear assembly and tangents, plastic history, reactions and stresses, constraints, contact, connectors and viewer data. The `DingConnector` and `ShowMeFEA` test sets run when those packages can be loaded and are skipped with a warning otherwise; `DingConnector` lives in a private repository and is therefore not a test dependency. The GitHub workflow in `.github/workflows/CI.yml` runs the suite with two threads on Julia 1.10 and the latest release.
+The suite covers material conversion, mixed-shell DOFs and static patches, plate buckling against exact solutions, repeated buckling loads, nonlinear assembly and tangents, plastic history, reactions and stresses, constraints, contact, connectors and viewer data. The `DingConnector` and `ShowMeFEA` test sets run when those packages can be loaded and are skipped with a warning otherwise; `DingConnector` lives in a private repository and is therefore not a test dependency. The GitHub workflow in `.github/workflows/CI.yml` runs the suite with two threads on Julia 1.12 and the latest release.

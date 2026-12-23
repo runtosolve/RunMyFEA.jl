@@ -196,7 +196,7 @@ end
     u = zeros(n)
     r = zeros(n)
     problem.tangent!(problem.K, r, u, 0.0)
-    @test norm(r) == 0.0
+    @test norm(r) < 1e-10          # exact zero up to rounding, which differs between CPUs
     linearK = assemble_stiffness(model)
     @test norm(problem.K - linearK) <= 1.0e-9 * norm(linearK)
 
