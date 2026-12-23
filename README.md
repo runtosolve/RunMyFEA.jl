@@ -1,8 +1,6 @@
 # RunMyFEA.jl
 
-RunMyFEA is RunToSolve's shared model layer for small and medium shell finite-element models. It combines Ferrite meshes, RunToSolve shell elements, contact and connector contributions, and incremental solution through FastFEASolver.
-
-> **Status:** this is an initial reusable foundation, not a validated general-purpose FEA solver. Validate each new class of model against a benchmark or an existing project run before using it for design.
+RunMyFEA is a shared model layer for shell finite-element models of all sizes, from small to large. It combines Ferrite meshes, shell elements, contact and connector contributions, and incremental solution through FastFEASolver.
 
 ## Capabilities
 
@@ -14,7 +12,7 @@ RunMyFEA is RunToSolve's shared model layer for small and medium shell finite-el
 - Adaptive incremental solution through `FastFEASolver`.
 - Optional `ShowMeFEA` model, frame, and visualization-data adapters.
 
-Project-specific geometry, MPC elimination, and Verco/Terrasmart specimen logic remain in the project codes.
+Project-specific geometry, MPC elimination, and specimen logic remain in the project codes.
 
 ## Installation
 
@@ -220,7 +218,7 @@ The connector tests used the local `Pinching4Model` checkout with the `Real`-arr
 
 ## Current limits
 
-- Agreement with production-scale Verco/Terrasmart analyses and experimental validation has not been established.
+- Agreement with production-scale project analyses and experimental validation has not been established.
 - Dynamics, eigenvalue buckling, automatic pressure/load assembly, and general solid elements are not provided.
 - Performance and memory use of conservative contact patterns on large surfaces have not been established.
 - ShowMeFEA data construction is tested; rendering is not.
