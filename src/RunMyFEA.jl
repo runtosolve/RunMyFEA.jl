@@ -1,5 +1,5 @@
 """
-RunMyFEA provides a shared Ferrite.jl model layer for RunToSolve shell elements,
+RunMyFEA provides a shared Ferrite.jl model layer for shell elements,
 contact and connector contributions, and incremental solution through FastFEASolver.
 """
 module RunMyFEA
